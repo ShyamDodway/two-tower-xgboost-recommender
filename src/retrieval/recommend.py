@@ -30,7 +30,7 @@ train = pd.read_csv(
 # Select user
 user_id = 0
 
-# Find movies already watched by this user
+# Find movies already watched by this user in training data
 watched_movies = set(
     train.loc[
         train["user_idx"] == user_id,
@@ -51,19 +51,17 @@ scores, movie_indices = index.search(
     index.ntotal
 )
 
-# Collect unseen recommendations
+# Filter out already watched movies
 recommendations = []
 
 for movie_idx, score in zip(
     movie_indices[0],
     scores[0]
 ):
-
     if movie_idx == -1:
         continue
 
     if movie_idx not in watched_movies:
-
         recommendations.append({
             "movie_idx": int(movie_idx),
             "similarity_score": float(score)
@@ -72,7 +70,7 @@ for movie_idx, score in zip(
     if len(recommendations) == 10:
         break
 
-# Convert to DataFrame
+# Convert recommendations into DataFrame
 recommendations = pd.DataFrame(recommendations)
 
 # Add movie titles
@@ -82,7 +80,7 @@ recommendations = recommendations.merge(
     how="left"
 )
 
-print(f"\n===== TOP 10 UNSEEN MOVIES FOR USER {user_id} =====")
+print(f"\n===== UPDATED TOP 10 MOVIES FOR USER {user_id} =====")
 
 print(
     recommendations[

@@ -1,0 +1,10 @@
+API Performance Benchmark
+=========================
+
+Requests: 30
+Average Latency: 51.43 ms
+P50 Latency: 32.21 ms
+P95 Latency: 97.73 ms
+HTTP Status: 200
+
+Environment: Local Windows development machine

@@ -1,5 +1,6 @@
 
 import pandas as pd
+import numpy as np
 import torch
 import torch.nn as nn
 
@@ -16,21 +17,36 @@ DATA_DIR = Path("data/processed")
 ARTIFACT_DIR = Path("artifacts")
 ARTIFACT_DIR.mkdir(exist_ok=True)
 
-# Use CPU
 device = torch.device("cpu")
 
-# Load training and validation data
-train = pd.read_csv(DATA_DIR / "train.csv")
-validation = pd.read_csv(DATA_DIR / "validation.csv")
+# Load training data
+train = pd.read_csv(
+    DATA_DIR / "two_tower_training.csv"
+)
 
-# Create binary labels
-train["label"] = (train["Rating"] >= 4).astype("float32")
+validation = pd.read_csv(
+    DATA_DIR / "validation.csv"
+)
+
 validation["label"] = (
     validation["Rating"] >= 4
 ).astype("float32")
 
 
-# Convert data into PyTorch datasets
+# Load movie genre features
+genre_features = np.load(
+    ARTIFACT_DIR / "movie_genre_features.npy"
+)
+
+genre_features = torch.tensor(
+    genre_features,
+    dtype=torch.float32
+)
+
+num_genres = genre_features.shape[1]
+
+
+# Create datasets
 def create_dataset(data):
 
     user_ids = torch.tensor(
@@ -48,14 +64,21 @@ def create_dataset(data):
         dtype=torch.float32
     )
 
-    return TensorDataset(user_ids, movie_ids, labels)
+    genres = genre_features[movie_ids]
+
+    return TensorDataset(
+        user_ids,
+        movie_ids,
+        genres,
+        labels
+    )
 
 
 train_dataset = create_dataset(train)
 validation_dataset = create_dataset(validation)
 
 
-# Create DataLoaders
+# DataLoaders
 train_loader = DataLoader(
     train_dataset,
     batch_size=256,
@@ -75,11 +98,12 @@ validation_loader = DataLoader(
 model = TwoTowerModel(
     num_users=6040,
     num_movies=3706,
-    embedding_dim=32
+    embedding_dim=32,
+    num_genres=num_genres
 ).to(device)
 
 
-# Loss function and optimizer
+# Loss and optimizer
 criterion = nn.BCEWithLogitsLoss()
 
 optimizer = torch.optim.Adam(
@@ -88,40 +112,37 @@ optimizer = torch.optim.Adam(
 )
 
 
-# Training loop
-epochs = 3
+# Training
+epochs = 5
 
-print("Starting Two-Tower training...\n")
+print("Starting Genre-Enhanced Two-Tower training...\n")
 
 for epoch in range(epochs):
 
     model.train()
     total_train_loss = 0
 
-    for users, movies, labels in train_loader:
+    for users, movies, genres, labels in train_loader:
 
         users = users.to(device)
         movies = movies.to(device)
+        genres = genres.to(device)
         labels = labels.to(device)
 
-        # Clear previous gradients
         optimizer.zero_grad()
 
-        # Forward pass
-        scores = model(users, movies)
+        scores = model(users, movies, genres)
 
-        # Calculate loss
         loss = criterion(scores, labels)
 
-        # Backpropagation
         loss.backward()
-
-        # Update model parameters
         optimizer.step()
 
         total_train_loss += loss.item() * len(labels)
 
-    avg_train_loss = total_train_loss / len(train_dataset)
+    avg_train_loss = (
+        total_train_loss / len(train_dataset)
+    )
 
 
     # Validation
@@ -130,9 +151,14 @@ for epoch in range(epochs):
 
     with torch.no_grad():
 
-        for users, movies, labels in validation_loader:
+        for users, movies, genres, labels in validation_loader:
 
-            scores = model(users, movies)
+            users = users.to(device)
+            movies = movies.to(device)
+            genres = genres.to(device)
+            labels = labels.to(device)
+
+            scores = model(users, movies, genres)
 
             loss = criterion(scores, labels)
 
@@ -151,7 +177,7 @@ for epoch in range(epochs):
     )
 
 
-# Save trained model
+# Save model checkpoint
 model_path = ARTIFACT_DIR / "two_tower_model.pth"
 
 torch.save(
@@ -159,10 +185,11 @@ torch.save(
         "model_state_dict": model.state_dict(),
         "num_users": 6040,
         "num_movies": 3706,
-        "embedding_dim": 32
+        "embedding_dim": 32,
+        "num_genres": num_genres
     },
     model_path
 )
 
-print("\nTraining completed!")
+print("\nGenre-Enhanced training completed!")
 print("Model saved at:", model_path)

@@ -6,68 +6,89 @@ from pathlib import Path
 from two_tower import TwoTowerModel
 
 
-# Paths
 ARTIFACT_DIR = Path("artifacts")
-ARTIFACT_DIR.mkdir(exist_ok=True)
-
 MODEL_PATH = ARTIFACT_DIR / "two_tower_model.pth"
+GENRE_PATH = ARTIFACT_DIR / "movie_genre_features.npy"
 
-# Load trained model checkpoint
+
+# Load checkpoint
 checkpoint = torch.load(
     MODEL_PATH,
     map_location="cpu",
     weights_only=True
 )
 
-# Model configuration
 num_users = checkpoint["num_users"]
 num_movies = checkpoint["num_movies"]
 embedding_dim = checkpoint["embedding_dim"]
+num_genres = checkpoint["num_genres"]
+
+
+# Load genre features
+genre_features = torch.tensor(
+    np.load(GENRE_PATH),
+    dtype=torch.float32
+)
+
 
 # Recreate model
 model = TwoTowerModel(
     num_users=num_users,
     num_movies=num_movies,
-    embedding_dim=embedding_dim
+    embedding_dim=embedding_dim,
+    num_genres=num_genres
 )
 
-# Load trained weights
 model.load_state_dict(checkpoint["model_state_dict"])
-
-# Evaluation mode
 model.eval()
+
 
 # Extract embeddings
 with torch.no_grad():
 
-    user_embeddings = (
-        model.user_embedding.weight.cpu().numpy()
+    user_vectors = (
+        model.user_embedding.weight.cpu().numpy().copy()
     )
 
-    movie_embeddings = (
-        model.movie_embedding.weight.cpu().numpy()
+    movie_id_vectors = (
+        model.movie_embedding.weight.cpu().numpy().copy()
     )
 
-# Normalize embeddings for cosine similarity
-user_norms = np.linalg.norm(
-    user_embeddings,
-    axis=1,
-    keepdims=True
+    genre_vectors = (
+        model.genre_projection(genre_features)
+        .cpu()
+        .numpy()
+        .copy()
+    )
+
+    movie_bias = (
+        model.movie_bias.weight.cpu().numpy().copy()
+    )
+
+
+# Combine movie ID and genre embeddings
+movie_vectors = movie_id_vectors + genre_vectors
+
+
+# Append 1 to user vectors
+user_embeddings = np.concatenate(
+    [
+        user_vectors,
+        np.ones((num_users, 1), dtype=np.float32)
+    ],
+    axis=1
 )
 
-movie_norms = np.linalg.norm(
-    movie_embeddings,
-    axis=1,
-    keepdims=True
+
+# Append movie bias to movie vectors
+movie_embeddings = np.concatenate(
+    [
+        movie_vectors,
+        movie_bias
+    ],
+    axis=1
 )
 
-user_embeddings = user_embeddings / np.maximum(
-    user_norms, 1e-12
-)
-
-movie_embeddings = movie_embeddings / np.maximum(
-    movie_norms, 1e-12
-)
 
 # Save embeddings
 np.save(
@@ -80,16 +101,22 @@ np.save(
     movie_embeddings
 )
 
-# Display results
-print("===== EMBEDDING RESULTS =====")
+
+print("===== GENRE + BIAS-ENHANCED EMBEDDINGS =====")
 
 print("User embeddings shape:", user_embeddings.shape)
 print("Movie embeddings shape:", movie_embeddings.shape)
 
-print("\nUser embedding sample:")
-print(user_embeddings[0][:5])
+print("Number of genres:", num_genres)
 
-print("\nMovie embedding sample:")
-print(movie_embeddings[0][:5])
+print(
+    "User embedding norm:",
+    np.linalg.norm(user_embeddings[0])
+)
 
-print("\nEmbeddings extracted successfully!")
+print(
+    "Movie embedding norm:",
+    np.linalg.norm(movie_embeddings[0])
+)
+
+print("\nGenre-enhanced embeddings extracted successfully!")
